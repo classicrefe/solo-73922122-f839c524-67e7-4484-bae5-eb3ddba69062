@@ -1,0 +1,8 @@
+services:
+  film-splice-bench:
+    build: .
+    image: film-splice-bench:latest
+    container_name: film-splice-bench
+    ports:
+      - "8080:80"
+    restart: unless-stopped
