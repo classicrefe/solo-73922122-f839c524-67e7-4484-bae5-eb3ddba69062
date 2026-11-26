@@ -363,9 +363,10 @@ export function firstBreakCandidates(
       if (via.length === 0) continue;
 
       // 关键：加入这条试拼接缝后，整卷仍须有解
+      // （试接不算核定，批次号占位为 0，不写入状态）
       const trial: FilmState = {
         ...state,
-        joins: [...state.joins, { a: walk.openEnd, b: upId }],
+        joins: [...state.joins, { id: 0, a: walk.openEnd, b: upId }],
       };
       if (isSolvable(trial)) candidates.push({ end: upId, viaMarks: via });
     }

@@ -5,6 +5,7 @@ import { approveJoin } from './core/actions';
 import { renderEditor } from './ui/editor';
 import { renderBoard, type BoardView } from './ui/board';
 import { renderGuidance } from './ui/guidance';
+import { renderScreening } from './ui/screening';
 import type { AppCtx } from './ui/types';
 
 class App {
@@ -13,6 +14,7 @@ class App {
   private editorRoot!: HTMLElement;
   private boardRoot!: HTMLElement;
   private guidanceRoot!: HTMLElement;
+  private screeningRoot!: HTMLElement;
   private toastRoot!: HTMLElement;
   private persistTimer: number | null = null;
 
@@ -25,13 +27,14 @@ class App {
     app.innerHTML = `
       <header class="app-header">
         <h1>胶片修复接片台</h1>
-        <span class="sub">录入 2～12 段旧胶片 → 指定卷首/卷尾与放映方向 → 点选两端核定接缝 → 按指引逐口接成整卷</span>
+        <span class="sub">录入 2～12 段旧胶片并填帧数 → 指定卷首/卷尾与放映方向 → 点选两端核定接缝 → 接成整卷后开映试映、逐条复核接缝</span>
       </header>
       <div class="layout">
         <div id="editor-col"></div>
         <div>
           <div id="board-col"></div>
           <div id="guidance-col" style="margin-top:16px"></div>
+          <div id="screening-col" style="margin-top:16px"></div>
         </div>
       </div>
       <div id="toast" style="position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:99;display:flex;flex-direction:column;gap:8px;align-items:center"></div>
@@ -40,6 +43,7 @@ class App {
     this.editorRoot = document.getElementById('editor-col')!;
     this.boardRoot = document.getElementById('board-col')!;
     this.guidanceRoot = document.getElementById('guidance-col')!;
+    this.screeningRoot = document.getElementById('screening-col')!;
     this.toastRoot = document.getElementById('toast')!;
     this.renderAll();
   }
@@ -49,7 +53,7 @@ class App {
     persist: () => this.persist(),
     resetDemo: () => this.resetDemo(),
     flashError: () => this.flashError(),
-    notify: (msg) => this.showToast(msg, 'err'),
+    notify: (msg, kind) => this.showToast(msg, kind ?? 'err'),
   } as AppCtx;
 
   private update(next: FilmState, opts?: { skipPersist?: boolean }): void {
@@ -101,6 +105,7 @@ class App {
       this.onBoardSelect(id),
     );
     renderGuidance(this.guidanceRoot, this.state, this.ctx);
+    renderScreening(this.screeningRoot, this.state, this.ctx);
   }
 
   private onBoardSelect(payload: EndId | null): void {

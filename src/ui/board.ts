@@ -66,7 +66,7 @@ export function renderBoard(
     meta.className = 'seg-meta';
     const modeText =
       seg.mode === 'forward' ? '仅正向' : seg.mode === 'reverse' ? '仅反向' : '正反均可';
-    meta.textContent = `卷首=${seg.headSide} · ${modeText}`;
+    meta.textContent = `卷首=${seg.headSide} · ${modeText} · ${seg.frames} 帧`;
     block.appendChild(meta);
 
     for (const side of ['L', 'R'] as const) {

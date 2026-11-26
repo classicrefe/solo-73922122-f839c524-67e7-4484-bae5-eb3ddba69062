@@ -5,5 +5,5 @@ export interface AppCtx {
   persist(): void;
   resetDemo(): void;
   flashError(): void;
-  notify(msg: string): void;
+  notify(msg: string, kind?: 'err' | 'ok' | 'warn'): void;
 }

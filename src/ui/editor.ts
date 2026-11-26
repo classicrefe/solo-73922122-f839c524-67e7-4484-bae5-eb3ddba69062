@@ -4,7 +4,9 @@ import {
   removeSegment,
   updateSegment,
   setReelEnd,
+  setSegmentFrames,
 } from '../core/actions';
+import { MIN_SEGMENT_FRAMES } from '../core/screening';
 import { parseMarks } from '../core/marks';
 import type { AppCtx } from './types';
 
@@ -124,6 +126,26 @@ function renderSegCard(
       updateSegment(state, seg.id, { mode: modeSel.value as typeof seg.mode }),
     );
   opts.appendChild(modeSel);
+
+  // 帧数：整数且至少 3 帧，非法输入拒绝并还原显示
+  opts.appendChild(textSpan('帧数：'));
+  const framesInput = document.createElement('input');
+  framesInput.type = 'number';
+  framesInput.min = String(MIN_SEGMENT_FRAMES);
+  framesInput.step = '1';
+  framesInput.value = String(seg.frames);
+  framesInput.className = 'frames-input';
+  framesInput.title = `整数，至少 ${MIN_SEGMENT_FRAMES} 帧`;
+  framesInput.onchange = () => {
+    const res = setSegmentFrames(state, seg.id, Number(framesInput.value));
+    if (res.error) {
+      ctx.notify(res.error);
+      framesInput.value = String(seg.frames); // 保留原帧数
+      return;
+    }
+    ctx.update(res.state);
+  };
+  opts.appendChild(framesInput);
 
   const markPreview = document.createElement('span');
   markPreview.style.color = 'var(--muted)';

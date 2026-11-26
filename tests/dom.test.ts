@@ -33,6 +33,51 @@ function candidateButtons(doc: Document): HTMLButtonElement[] {
   return [...doc.querySelectorAll('.candidate-row button')] as HTMLButtonElement[];
 }
 
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+/** 模拟刷新：重置模块后重新启动应用（localStorage 保留） */
+async function reboot() {
+  vi.resetModules();
+  await import('../src/main.ts');
+  await new Promise((r) => setTimeout(r, 10));
+  return document;
+}
+
+function buttonByText(doc: Document, text: string): HTMLButtonElement {
+  const btn = [...doc.querySelectorAll('button')].find((b) =>
+    b.textContent!.includes(text),
+  );
+  expect(btn).toBeTruthy();
+  return btn as HTMLButtonElement;
+}
+
+function fillWatch(doc: Document, from: string, to: string) {
+  const inputs = doc.querySelectorAll(
+    '.register-form input[type="number"]',
+  ) as NodeListOf<HTMLInputElement>;
+  expect(inputs).toHaveLength(2);
+  inputs[0].value = from;
+  inputs[1].value = to;
+}
+
+function toasts(doc: Document): string[] {
+  return [...doc.querySelectorAll('#toast .status-line')].map(
+    (t) => t.textContent ?? '',
+  );
+}
+
+/** 按指引核定示例卷全部三口接缝 */
+async function approveAll(doc: Document) {
+  candidateButtons(doc)[0].click(); // 1-R ↔ 3-L
+  await tick();
+  candidateButtons(doc)
+    .find((b) => b.closest('.candidate-row')!.textContent!.includes('2-L'))!
+    .click(); // 3-R ↔ 2-L
+  await tick();
+  candidateButtons(doc)[0].click(); // 2-R ↔ 4-L
+  await tick();
+}
+
 describe('接片台 DOM 交互', () => {
   it('初始渲染：4 段 8 端，状态可解，第一断口仅推荐 3-L', async () => {
     const doc = await boot();
@@ -132,5 +177,142 @@ describe('接片台 DOM 交互', () => {
     const errs = [...doc.querySelectorAll('.status-line.err')].map((e) => e.textContent);
     expect(errs.some((t) => t!.includes('没有任何对接端'))).toBe(true);
     expect(doc.querySelectorAll('.candidate-row')).toHaveLength(0);
+  });
+});
+
+describe('试映复检 DOM 交互', () => {
+  it('初始：未核定完暂不出复检结论；帧数非法输入拒绝并保留原值', async () => {
+    const doc = await boot();
+    expect(doc.body.textContent).toContain('暂不出复检结论');
+    expect(doc.body.textContent).toContain('已登记看片（0）');
+
+    const framesInputs = doc.querySelectorAll('.frames-input');
+    expect(framesInputs).toHaveLength(4);
+    const s1 = framesInputs[0] as HTMLInputElement;
+    expect(s1.value).toBe('12');
+
+    // 非法帧数：提示并保留原帧数
+    s1.value = '2';
+    s1.dispatchEvent(new Event('change', { bubbles: true }));
+    await tick();
+    expect(toasts(doc).some((t) => t.includes('帧数'))).toBe(true);
+    expect(
+      (doc.querySelectorAll('.frames-input')[0] as HTMLInputElement).value,
+    ).toBe('12');
+
+    // 合法帧数生效
+    const s1Again = doc.querySelectorAll('.frames-input')[0] as HTMLInputElement;
+    s1Again.value = '20';
+    s1Again.dispatchEvent(new Event('change', { bubbles: true }));
+    await tick();
+    expect(
+      (doc.querySelectorAll('.frames-input')[0] as HTMLInputElement).value,
+    ).toBe('20');
+  });
+
+  it('开映 → 登记 → 越界/倒置提示 → 改接 → 补录 → 刷新保留', async () => {
+    const doc = await boot();
+    await approveAll(doc);
+
+    // 整卷核定完：可开启一轮试映
+    expect(doc.body.textContent).toContain('可开启一轮试映');
+    buttonByText(doc, '开启一轮试映').click();
+    await tick();
+    expect(doc.body.textContent).toContain('第 1 轮试映进行中');
+    expect(doc.body.textContent).toContain('整卷共 36 帧');
+    // 开映快照：按开映时的卷序与帧数编号
+    expect(doc.body.textContent).toContain('S1【正向】 第 1–12 帧');
+    expect(doc.body.textContent).toContain('S4【正向】 第 31–36 帧');
+
+    // 登记 10～33：一次覆盖三条接缝（切点 12/22/30）
+    fillWatch(doc, '10', '33');
+    buttonByText(doc, '登记').click();
+    await tick();
+    expect(doc.querySelectorAll('.recheck-row .badge.done')).toHaveLength(3);
+    expect(doc.querySelector('.recheck-conclusion')?.textContent).toContain(
+      '均已试映复核',
+    );
+
+    // 帧号越界：提示并保留已登记结果
+    fillWatch(doc, '1', '999');
+    buttonByText(doc, '登记').click();
+    await tick();
+    expect(toasts(doc).some((t) => t.includes('越界'))).toBe(true);
+    expect(doc.querySelectorAll('.record-row')).toHaveLength(1);
+
+    // 起止倒置：同样提示并保留
+    fillWatch(doc, '20', '10');
+    buttonByText(doc, '登记').click();
+    await tick();
+    expect(toasts(doc).some((t) => t.includes('倒置'))).toBe(true);
+    expect(doc.querySelectorAll('.record-row')).toHaveLength(1);
+
+    // 途中改接：撤销第二口（3-R↔2-L）→ 暂不出复检结论，登记保留
+    const undoBtns = [
+      ...doc.querySelectorAll('.join-row button'),
+    ] as HTMLButtonElement[];
+    expect(undoBtns).toHaveLength(3);
+    undoBtns[1].click();
+    await tick();
+    expect(doc.body.textContent).toContain('暂不出复检结论');
+    expect(doc.querySelectorAll('.record-row')).toHaveLength(1);
+
+    // 再核定原来那对断端（3-R↔2-L）：新批次号，这条要重看
+    candidateButtons(doc)
+      .find((b) => b.closest('.candidate-row')!.textContent!.includes('2-L'))!
+      .click();
+    await tick();
+    expect(doc.querySelectorAll('.recheck-row .badge.done')).toHaveLength(2);
+    expect(doc.querySelectorAll('.recheck-row .badge.todo')).toHaveLength(1);
+    expect(doc.querySelector('.recheck-conclusion')?.textContent).toContain(
+      '还有 1 条接缝待试映复核',
+    );
+
+    // 补录：仍认开映时的帧号（该接缝切点仍是第 22 帧后，覆盖 20～25）
+    fillWatch(doc, '20', '25');
+    buttonByText(doc, '登记').click();
+    await tick();
+    expect(doc.querySelectorAll('.recheck-row .badge.done')).toHaveLength(3);
+    expect(doc.querySelector('.recheck-conclusion')?.textContent).toContain(
+      '均已试映复核',
+    );
+    expect(doc.querySelectorAll('.record-row')).toHaveLength(2);
+
+    // 刷新后保留已复核的结果
+    await new Promise((r) => setTimeout(r, 320)); // 等防抖持久化
+    const doc2 = await reboot();
+    expect(doc2.querySelectorAll('.recheck-row .badge.done')).toHaveLength(3);
+    expect(doc2.querySelectorAll('.record-row')).toHaveLength(2);
+    expect(doc2.body.textContent).toContain('第 1 轮试映进行中');
+  });
+
+  it('换过机方向开新一轮：原方向的复核不能沿用', async () => {
+    const doc = await boot();
+    await approveAll(doc);
+    buttonByText(doc, '开启一轮试映').click(); // 默认正向过机
+    await tick();
+    fillWatch(doc, '10', '33');
+    buttonByText(doc, '登记').click();
+    await tick();
+    expect(doc.querySelectorAll('.recheck-row .badge.done')).toHaveLength(3);
+
+    // 结束本轮，改选反向过机开新一轮
+    buttonByText(doc, '结束本轮试映').click();
+    await tick();
+    const dirSel = doc.querySelector(
+      '.screening-open select',
+    ) as HTMLSelectElement;
+    dirSel.value = 'reverse';
+    dirSel.dispatchEvent(new Event('change', { bubbles: true }));
+    buttonByText(doc, '开启一轮试映').click();
+    await tick();
+    expect(doc.body.textContent).toContain('反向过机');
+    expect(doc.querySelectorAll('.recheck-row .badge.todo')).toHaveLength(3);
+
+    // 反向补看后全部复核
+    fillWatch(doc, '10', '33');
+    buttonByText(doc, '登记').click();
+    await tick();
+    expect(doc.querySelectorAll('.recheck-row .badge.done')).toHaveLength(3);
   });
 });

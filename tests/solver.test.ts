@@ -9,7 +9,17 @@ import {
   walkApprovedPrefix,
 } from '../src/core/solver';
 import { approveJoin } from '../src/core/actions';
-import { makeSegment, defaultState } from '../src/core/state';
+import { makeSegment, defaultState, defaultScreening } from '../src/core/state';
+
+/** 手写 FilmState 字面量时补试映状态 */
+function st(partial: Omit<FilmState, 'screening'>): FilmState {
+  return { ...partial, screening: defaultScreening() };
+}
+
+/** 手写核定接缝字面量（批次号仅用于占位） */
+function j(id: number, a: string, b: string) {
+  return { id, a, b };
+}
 
 function seg(
   id: number,
@@ -103,7 +113,7 @@ describe('核定接缝的冲突处理', () => {
 describe('放映方向约束', () => {
   it('仅正向的段不能翻转（headSide 须朝卷首）', () => {
     // 段2 headSide=L、仅正向；若让其 R 端朝卷首（翻转摆放）则非法
-    const s: FilmState = {
+    const s: FilmState = st({
       segments: [
         seg(1, 'H', 'X', 'L', 'both'),
         seg(2, 'T', 'X', 'L', 'forward'),
@@ -111,7 +121,7 @@ describe('放映方向约束', () => {
       reelHead: '1-L',
       reelTail: '2-L',
       joins: [],
-    };
+    });
     // 1-R(X) → 2-R(X)：段2 需 R 朝卷首 = 翻转，违反仅正向
     expect(solve(s).solvable).toBe(false);
 
@@ -124,7 +134,7 @@ describe('放映方向约束', () => {
 
   it('仅反向的段只能翻转摆放（headSide 朝卷尾）', () => {
     // 段2 headSide=L、仅反向；接片进入其 R 端（翻转摆放：R 朝卷首、L 朝卷尾）
-    const s: FilmState = {
+    const s: FilmState = st({
       segments: [
         seg(1, 'H', 'X', 'L', 'both'),
         seg(2, 'T', 'X', 'L', 'reverse'),
@@ -132,7 +142,7 @@ describe('放映方向约束', () => {
       reelHead: '1-L',
       reelTail: '2-L',
       joins: [],
-    };
+    });
     const res = solve(s);
     expect(res.solvable).toBe(true);
     expect(res.solutions[0].placements[1].reversed).toBe(true);
@@ -176,7 +186,7 @@ describe('结构非法的核定', () => {
   });
 
   it('卷首端出现在接缝中时整卷无解', () => {
-    const state: FilmState = {
+    const state: FilmState = st({
       segments: [
         seg(1, 'H', 'A', 'L', 'both'),
         seg(2, 'A', 'B', 'L', 'both'),
@@ -184,14 +194,14 @@ describe('结构非法的核定', () => {
       ],
       reelHead: '1-L',
       reelTail: '3-R',
-      joins: [{ a: '1-L', b: '2-L' }],
-    };
+      joins: [j(1, '1-L', '2-L')],
+    });
     expect(solve(state).solvable).toBe(false);
   });
 
   it('核定接缝形成环时 walk 给出错误且整卷无解', () => {
     // 卷首段 1 之后进入由 2、3、4 构成的闭环，卷尾独立在段5
-    const state: FilmState = {
+    const state: FilmState = st({
       segments: [
         seg(1, 'H', 'A', 'L', 'both'),
         seg(2, 'A', 'B', 'L', 'both'),
@@ -202,12 +212,12 @@ describe('结构非法的核定', () => {
       reelHead: '1-L',
       reelTail: '5-R',
       joins: [
-        { a: '1-R', b: '2-L' },
-        { a: '2-R', b: '3-L' },
-        { a: '3-R', b: '4-L' },
-        { a: '4-R', b: '2-L' }, // 回到已访问的段2，成环
+        j(1, '1-R', '2-L'),
+        j(2, '2-R', '3-L'),
+        j(3, '3-R', '4-L'),
+        j(4, '4-R', '2-L'), // 回到已访问的段2，成环
       ],
-    };
+    });
     const walk = walkApprovedPrefix(state);
     expect(walk.error).toMatch(/环/);
     expect(solve(state).solvable).toBe(false);
@@ -228,12 +238,12 @@ describe('回溯规模', () => {
         ),
       );
     }
-    const state: FilmState = {
+    const state: FilmState = st({
       segments,
       reelHead: endId(1, 'L'),
       reelTail: endId(12, 'R'),
       joins: [],
-    };
+    });
     const t0 = Date.now();
     const res = solve(state);
     const elapsed = Date.now() - t0;
